@@ -6,7 +6,8 @@ if [[ $EUID -eq 0 ]]; then
   exit 1
 fi
 
-# ---- 1) SETUP
+# =====================================================================
+# ---- 1. SETUP
 
 # 1.1 Parallel downloads
 grep -q '^max_parallel_downloads' /etc/dnf/dnf.conf || \
@@ -19,7 +20,8 @@ sudo dnf install -y \
   "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
   "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
 
-# ---- 2) BACKEND
+# =====================================================================
+# ---- 2. Drivers, codecs and firmware
   
 # 2.1 Core graphics and Vulkan (RDNA4 / RX 9060 XT)
 sudo dnf install -y \
@@ -38,23 +40,28 @@ sudo dnf install -y --allowerasing \
 sudo dnf swap -y ffmpeg-free ffmpeg --allowerasing || \
   sudo dnf install -y ffmpeg --allowerasing
 
-# 2.4 Codecs and sound groups
+# 2.4 Sound
 sudo dnf group upgrade -y multimedia \
   --setopt="install_weak_deps=False" \
   --exclude=PackageKit-gstreamer-plugin --skip-unavailable
 sudo dnf group upgrade -y sound-and-video --skip-unavailable
 sudo dnf install -y alsa-lib.i686 alsa-plugins-pulseaudio.i686
+sudo dnf install -y pipewire pipewire-pulseaudio wireplumber
+sudo dnf install -y pipewire-jack-audio-connection-kit
+sudo dnf group upgrade -y sound-and-video --skip-unavailable
 
-# 2.5 Screenshare / PipeWire portals
+# 2.5 Screenshare portals
 sudo dnf install -y \
   xdg-desktop-portal xdg-desktop-portal-gnome xdg-desktop-portal-gtk \
-  pipewire pipewire-pulseaudio wireplumber
+  
 
-# ---- 3) 
+# =====================================================================
+# ---- 3. 
 
-# ---- 4) Browsers
+# =====================================================================
+# ---- 4. Browsers
 
-# 4.1 Main browser set-up
+# 4.1 Main browser set-up, Firefox
 
 URL="https://raw.githubusercontent.com/yokoffing/Betterfox/main/user.js"
 BASES=("$HOME/.mozilla/firefox" "$HOME/.config/mozilla/firefox")
@@ -78,7 +85,7 @@ if pgrep -x firefox >/dev/null; then
   die "Firefox processes still running (listed above). Close Firefox, or run: pkill -x firefox"
 fi
  
-# 3. Find the active profile
+# 4.1.3 Find the active profile
 find_profile() {
   local base p
   for base in "${BASES[@]}"; do
@@ -100,7 +107,7 @@ fi
 [[ -d "${PROFILE:-}" ]] || die "No Firefox profile found. Open Firefox once, close it, and re-run."
 log "Profile: $PROFILE"
  
-# 3b. Automatically delete every other profile (never touches $PROFILE)
+# 4.1.4 Automatically delete every other profile
 for base in "${BASES[@]}"; do
   [[ -d "$base" ]] || continue
   while IFS= read -r d; do
@@ -113,7 +120,7 @@ for base in "${BASES[@]}"; do
   done < <(find "$base" -maxdepth 1 -type d -regextype posix-extended -regex '.*/[a-z0-9]{8}\..+')
 done
  
-# 4. Download Betterfox, back up the old user.js, merge overrides
+# 4.1.5 Download Betterfox, back up the old user.js, merge overrides
 TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
 curl -fsSL "$URL" -o "$TMP"
 grep -q "Betterfox" "$TMP" || die "Downloaded file doesn't look like Betterfox."
@@ -128,11 +135,12 @@ else
   touch "$PROFILE/user-overrides.js"
 fi
  
-# 5. Install extensions via Firefox policy (removable by you; needs sudo, machine-wide)
+# 4.1.6 Install extensions via Firefox policy
 POLICY_DIR="/etc/firefox/policies"
 POLICY="$POLICY_DIR/policies.json"
 AMO="https://addons.mozilla.org/firefox/downloads/latest"
-# Signed theme hosted on GitHub (raw link, not the /blob/ page)
+
+# 4.1.6 Install theme ( My own Signed theme hosted on GitHub )
 THEME_URL="https://raw.githubusercontent.com/LiesOfV/FedoraLinux/main/Simple_Code_Theme.xpi"
 sudo mkdir -p "$POLICY_DIR"
 [[ -f "$POLICY" ]] && sudo cp "$POLICY" "$POLICY.bak.$(date +%Y%m%d-%H%M%S)"
@@ -164,25 +172,140 @@ sudo tee "$POLICY" >/dev/null <<EOF
 }
 EOF
 log "Extension policy written to $POLICY (Bitwarden, Dark Reader, uBlock Origin)."
- 
-log "Done. Betterfox and extensions apply next time Firefox starts."
+
+# 4.1.7 Set as default
+xdg-settings set default-web-browser firefox.desktop
+
+# 4.2 Other browsers
+
+# =====================================================================
+# ---- 5. Gpaste config
+
+# 5.1 Install
+sudo dnf install -y gpaste gnome-shell-extension-gpaste gnome-extensions-app
+
+# 5.2 Enable the extension
+gnome-extensions enable GPaste@gnome-shell-extensions.gnome.org 2>/dev/null || true
+
+# 5.3 Images and previews
+gsettings set org.gnome.GPaste images-support true
+gsettings set org.gnome.GPaste images-preview true
+gsettings set org.gnome.GPaste images-preview-size 400
+
+# 5.4 History size
+gsettings set org.gnome.GPaste max-history-size 200
+
+# 5.5 Hotkey: Ctrl+] opens the GPaste graphical tool
+gsettings set org.gnome.GPaste launch-ui ""
+gsettings set org.gnome.GPaste show-history ""
+
+KB=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/gpaste-ui/
+SCHEMA=org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:$KB
+
+gsettings set "$SCHEMA" name 'GPaste UI'
+gsettings set "$SCHEMA" command 'gpaste-client ui'
+gsettings set "$SCHEMA" binding '<Control>bracketright'
+
+CUR=$(gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings)
+if [[ "$CUR" != *"$KB"* ]]; then
+    if [[ "$CUR" == "@as []" ]]; then NEW="['$KB']"; else NEW="${CUR%]}, '$KB']"; fi
+    gsettings set org.gnome.settings-daemon.plugins.media-keys custom-keybindings "$NEW"
+fi
+
+# 5.6 Apply the settings to the running daemon
+gpaste-client daemon-reexec 2>/dev/null || true
+
+# =====================================================================
+# ---- 6. Monitor config 
+
+# 6.1 Night light always on, at 3700k
+SCHEMA=org.gnome.settings-daemon.plugins.color
+gsettings set $SCHEMA night-light-enabled true
+gsettings set $SCHEMA night-light-schedule-automatic false
+gsettings set $SCHEMA night-light-schedule-from 0.0
+gsettings set $SCHEMA night-light-schedule-to 24.0
+gsettings set $SCHEMA night-light-temperature 3700
+
+# 6.2 Setting both monitors to 120Hz + orientation
+mkdir -p ~/.config
+cat > ~/.config/monitors.xml << 'EOF'
+<monitors version="2">
+  <configuration>
+    <layoutmode>logical</layoutmode>
+    <logicalmonitor>
+      <x>1920</x>
+      <y>0</y>
+      <scale>1</scale>
+      <monitor>
+        <monitorspec>
+          <connector>DP-2</connector>
+          <vendor>VIE</vendor>
+          <product>WV24FHD144</product>
+          <serial>0x00000001</serial>
+        </monitorspec>
+        <mode>
+          <width>1920</width>
+          <height>1080</height>
+          <rate>120.000</rate>
+        </mode>
+      </monitor>
+    </logicalmonitor>
+    <logicalmonitor>
+      <x>0</x>
+      <y>0</y>
+      <scale>1</scale>
+      <primary>yes</primary>
+      <monitor>
+        <monitorspec>
+          <connector>HDMI-1</connector>
+          <vendor>VIE</vendor>
+          <product>WV24FHD144</product>
+          <serial>0x00000002</serial>
+        </monitorspec>
+        <mode>
+          <width>1920</width>
+          <height>1080</height>
+          <rate>120.000</rate>
+        </mode>
+      </monitor>
+    </logicalmonitor>
+  </configuration>
+</monitors>
+EOF
+
+# =====================================================================
+# ---- 7. 
 
 
+# Desktop style
+gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
+gsettings set org.gnome.desktop.interface accent-color 'green'
 
+# DND mode 
+gsettings set org.gnome.desktop.notifications show-banners false
 
-
-
-# ---- 5) 
-
-# ---- 6) 
-
-# ---- 7) 
-
-
-
-
-
+# Autologin
+sudo sed -i '/^AutomaticLogin/d' /etc/gdm/custom.conf
+sudo sed -i "/^\[daemon\]/a AutomaticLoginEnable=True\nAutomaticLogin=$USER" /etc/gdm/custom.conf
 
 # Remove LibreOffice
 sudo dnf remove -y 'libreoffice*'
 sudo dnf autoremove -y
+
+# Speaker config
+amixer -D hw:Generic_1 sset "Auto-Mute Mode" Disabled
+sudo alsactl store
+
+#. /mnt pathing for steam to find the drives
+#. Fix steam drive stuff
+sudo mkdir -p /mnt/games
+
+grep -q "LABEL=extradrive" /etc/fstab || \
+  echo "LABEL=extradrive   /mnt/games   btrfs   defaults,nofail,x-gvfs-show   0   2" | sudo tee -a /etc/fstab
+
+if mountpoint -q /mnt/games; then
+  echo "/mnt/games already mounted, skipping"
+else
+  sudo mount -a
+fi
+sudo chown -R "$USER:$USER" /mnt/games
