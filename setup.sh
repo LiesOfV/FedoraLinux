@@ -296,8 +296,7 @@ sudo dnf autoremove -y
 amixer -D hw:Generic_1 sset "Auto-Mute Mode" Disabled
 sudo alsactl store
 
-#. /mnt pathing for steam to find the drives
-#. Fix steam drive stuff
+# /mnt pathing for Steam
 sudo mkdir -p /mnt/games
 
 grep -q "LABEL=extradrive" /etc/fstab || \
