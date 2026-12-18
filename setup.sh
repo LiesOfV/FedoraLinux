@@ -301,6 +301,33 @@ EOF
 # 8.1 Steam
 sudo dnf install steam -y
 
+# 8.2 Faugus Launcher
+flatpak install flathub io.github.Faugus.faugus-launcher -y
+
+# 8.3 Vencord
+flatpak install flathub dev.vencord.Vesktop -y
+
+# 8.4 Autostart
+mkdir -p ~/.config/autostart
+
+cat > ~/.config/autostart/steam.desktop << 'EOF'
+[Desktop Entry]
+Type=Application
+Name=Steam
+Exec=steam -silent
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=5
+EOF
+
+cat > ~/.config/autostart/vesktop.desktop << 'EOF'
+[Desktop Entry]
+Type=Application
+Name=Vesktop
+Exec=flatpak run dev.vencord.Vesktop --start-minimized
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=5
+EOF
+
 # Desktop style
 gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
 gsettings set org.gnome.desktop.interface accent-color 'green'
